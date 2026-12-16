@@ -13,6 +13,7 @@ $logFile = "${cfgDir}\winhance.log"
 
 $autobot = "${cfgDir}\autobot.exe"
 $winscrape = "${cfgDir}\winscrape.exe"
+$waitPowerShellTimeout = 3
 $configAppliedTimeout = 300
 $global:stdout = ""
 
@@ -135,9 +136,12 @@ function Stop-Winhance {
 }
 
 function Handle-Popups {
+
+    Auto-Bot "element click -w title=Taskbar -e type=ButtonControl -e text=`"Show Desktop`"" -FailOk
+
     $count = 0
     $maxCount = 5
-    while ( $count < $maxCount ) {
+    while ( $count -lt $maxCount ) {
 	$handled = $false
 	if (Handle-Open-Configuration) { 
 	    $handled = $true
@@ -165,6 +169,8 @@ function Handle-Contributors-Popup {
 	Write-Log "detected contributors popup"
 	if ( Auto-Bot "window elements Winhance -e type=TextControl -e depth=6 -e text=`"/Winhance is free .* and always will be/`"" -FailOk) {
 	    Auto-Bot "scan -w title=Winhance -e depth=6 -e type=CheckBoxControl -e text=`"/Don.t show this again/`" --set-on"
+	    Write-Log "Awaiting Contributors exit window"
+	    Auto-Bot "element wait present Winhance -e depth=5 -e type=ButtonControl -e text=Exit" 
 	    Write-Log "Clicking Contributors exit window"
 	    Auto-Bot "element click Winhance -e depth=5 -e type=ButtonControl -e text=Exit" 
 	    return $true
@@ -179,6 +185,9 @@ function Handle-System-Protection-Popup {
 	if ( Auto-Bot "window elements Winhance -e type=TextControl -e depth=6 -e text=`"/Welcome to Winhance. Before making any changes.*/`"" -FailOk) {
 	    Write-Log "Clicking Create Restore Point"
 	    Auto-Bot "element click Winhance -e depth=5 -e type=ButtonControl -e text=`"Create Restore Point`""
+	    Auto-Bot "element wait present Winhance -e depth=4 -e type=WindowControl -e text=`"Restore Point Created`""
+	    Auto-Bot "element wait present Winhance -e depth=5 -e type=ButtonControl -e text=`"OK`""
+	    Auto-Bot "element click Winhance -e depth=5 -e type=ButtonControl -e text=`"OK`""
 	    return $true
 	}
     }
@@ -236,12 +245,14 @@ function Import-File {
     Auto-Bot "element click Winhance -e depth=7 -e type=ButtonControl -e text=Import"
 
     Write-Log "Verifying 'Import Config' dialog..."
-    Auto-Bot "window elements Winhance -e type=WindowControl -e text=`"Import Config`""
+    Auto-Bot "element wait present Winhance -e type=WindowControl -e text=`"Import Config`""
 
     Write-Log "Clicking 'Import my own config...'"
+    Auto-Bot "element wait present Winhance -e type=ButtonControl -e depth=7 -e text=`"/^Import my own config.*/`""
     Auto-Bot "element click Winhance -e type=ButtonControl -e depth=7 -e text=`"/^Import my own config.*/`""
 
     Write-Log "Setting import options..."
+    Auto-Bot "element wait present Winhance -e depth=7 -e type=CheckBoxControl -e text=`"Skip review and apply immediately`""
     Auto-Bot "scan -w title=Winhance -e depth=7 -e type=CheckBoxControl -e text=`"Skip review and apply immediately`" --set-on"
     Auto-Bot "element click Winhance -e depth=7 -e type=RadioButtonControl -e text=`"Windows Apps:: ${Action}`""
     Auto-Bot "element click Winhance -e depth=7 -e type=RadioButtonControl -e text=`"External Apps:: ${Action}`""
@@ -255,7 +266,8 @@ function Import-File {
 
     Auto-Bot "scan -w title=Winhance -e depth=5 -e type=EditControl -e text=`"File name:`" --set --value `"${File}`""
 
-    Auto-Bot "element click Winhance -e depth=3 -e type=SplitButtonControl -e text=Open"
+    Auto-Bot "element wait present Winhance -e depth=3 -e type=ButtonControl -e text=Open"
+    Auto-Bot "element click Winhance -e depth=3 -e type=ButtonControl -e text=Open"
 
     if ( $Action -eq "Install" ) {
 	Wait-Configuration-Applied
@@ -298,7 +310,6 @@ function Wait-Configuration-Complete {
 	# Auto-Bot "window elements Winhance -e parent=${wid} -e type=TextControl -f fields=text -e text=`"/[a-zA-Z0-9]/`""
 	$count = 0
 	$result = Auto-Bot "window elements Winhance -e depth=4 -e type=TextControl -f fields=text -e text=`"/[a-zA-Z0-9]/`" -f header=0" -Quiet -FailOk
-	#Write-Log "---BEGIN---"
 	foreach ($line in $stdout) {
 	    switch($line) {
 		{ $_ -eq 'Winhance' } { break }
@@ -317,6 +328,8 @@ function Wait-Configuration-Complete {
 			$progress = $line
 			if ( $progress -ne $lastProgress) {
 			    $lastProgress = $progress
+			    Scan-Desktop-Windows
+			    Handle-Browser-Popup
 			}
 		    } else {
 			if ( $line -ne $lastLine ) {
@@ -328,7 +341,6 @@ function Wait-Configuration-Complete {
 		}
 	    }
 	}
-	#Write-Log "---END---"
 	if ($count -eq 0 ) {
 	    $emptyCount = $emptyCount + 1
 	}
@@ -338,12 +350,44 @@ function Wait-Configuration-Complete {
 	sleep 1
     }
     Handle-Powershell-Windows
+    Handle-Browser-Popup
+}
+
+function Scan-Desktop-Windows {
+    $ret = Auto-Bot "window list -f header=0" -Quiet
+    Write-Log "---BEGIN WINDOW LIST---"
+    $lines = $stdout
+    foreach ($line in $lines) {
+	Write-Log "$line"
+	$wid = $line.Split(' ')[0]
+	$ret = Auto-Bot "window elements -w id=$wid -f fields=depth,type,text -f header=0" -FailOk -Quiet
+	$elements = $stdout
+	foreach ($element in $elements) {
+	    Write-Log "$element"
+	}
+    }
+    Write-Log "---END WINDOW LIST---"
+}
+
+function Handle-Browser-Popup {
+    $ret = Auto-Bot "window list -w type=WindowControl -f fields=id -f header=0" -Quiet -FailOK
+    foreach ($wid in $stdout) {
+	Write-Log "Scanning window $wid for browser selection popup"
+	if (Auto-Bot "scan -w id=$wid -e type=GroupControl -e text=`"Select an app to open this .https. link`"" -FailOk) {
+	    Write-Log "Browser selection popup detected"
+	    Read-Host "hit enter to continue..."
+	    Auto-Bot "element click -w id=$wid -e type=ListItemControl -e text=`"/.*Firefox.*/`"" -FailOk
+	    Auto-Bot "element click -w id=$wid -e type=ButtonControl -e text=Always" -FailOk
+	} else {
+	    Write-Log "Browser selection popup not found under window $wid"
+	}
+    }
 }
 
 function Handle-PowerShell-Windows {
     $ret = Auto-Bot "window list -w title=`"/.*Administrator.*Windows PowerShell.*/`" -f fields=id -f header=0" -Quiet -FailOk
-    foreach ($id in $stdout) {
-	Close-Completed-PowerShell $id
+    foreach ($line in $stdout) {
+	Close-Completed-PowerShell $line
     }
 }
 
@@ -351,27 +395,59 @@ function Close-Completed-PowerShell {
     param (
 	[string]$id
     )
-    Auto-Bot "scan -w id=${id} -e type=ButtonControl -e text=Restore --click --no-focus" -FailOk
-    Auto-Bot "scan -w id=${id} -e type=ButtonControl -e text=Maximize --click --no-focus"
-    Auto-Bot "scan -w id=${id} -e type=PaneControl -e text=`"/.*Window.*/`" --set-focus"
-    Run-Program -Executable $winscrape "text root" -Quiet $true
-    $psout = $stdout
-    if ( $psout -match '.*Press Enter to continue...:' ) {
-	Write-Log "---BEGIN POWERSHELL OUTPUT---"
-	foreach ($line in $psout ) {
-	    Write-Log "${line}"
+    Write-Log "Checking powershell $id"
+    $found = Auto-Bot "scan -w id=${id} -e type=PaneControl -e text=`"/.*Window.*/`""
+    if ($found) {
+	Write-Log "Found PaneControl"
+
+	Write-Log "Clicking Restore (if present)..."
+	Auto-Bot "scan -w id=${id} -e type=ButtonControl -e text=Restore --click --no-focus" -FailOk
+	
+	Write-Log "Awaiting Maximize button..."
+	Auto-Bot "element wait present -w id=${id} -e type=ButtonControl -e text=Maximize"
+
+	Write-Log "Clicking Maximize..."
+	Auto-Bot "scan -w id=${id} -e type=ButtonControl -e text=Maximize --click --no-focus"
+
+	Write-Log "Found PaneControl; setting focus"
+        Auto-Bot "scan -w id=${id} -e type=PaneControl -e text=`"/.*Window.*/`" --set-focus"
+
+	Write-Log "Scraping text from powershell $id"
+        Run-Program -Executable $winscrape "text root" -Quiet $true
+        $psout = $stdout
+
+	if ( $psout -match '.*Press Enter to continue...:' ) {
+
+	    Write-Log "---BEGIN POWERSHELL STDOUT---"
+	    foreach ($line in $psout ) {
+		Write-Log "${line}"
+	    }
+	    Write-Log "---END POWERSHELL STDOUT---"
+	    
+	    Write-Log "Pattern found, sending <ENTER> to close powershell..."
+	    Auto-Bot "element send `"<enter>`" -w id=${id} -e type=CustomControl --no-activate"
+	    return 
+
+	} else {
+	    Write-Log "Pattern Not Found"
 	}
-	Write-Log "---END POWERSHELL OUTPUT---"
-	#Auto-Bot "scan -w id=${id} -e type=CustomControl --set-focus"
-	Auto-Bot "element send `"<enter>`" -w id=${id} -e type=CustomControl --no-activate"
-    } else {
+
+	Write-Log "Restoring powershell $id"
 	Auto-Bot "scan -w id=${id} -e type=ButtonControl -e text=Restore --click --no-focus"
+    } else {
+	Write-Log "PaneControl Not Found"
     }
 }
 
+
+
 try {
+
+    [Console]::Title = "apply-winhance-config - $Command"
+
     Write-Log "executing ${Command}"	
     cd $cfgDir
+
     $winhance = Find-Installed-Binary Winhance Winhance.exe
 
     switch ($Command) {
@@ -394,6 +470,5 @@ try {
 	    Log-Error "unexpected command: ${Command}"
 	}
     }
-} finally {
-    Write-Log "exiting ${Command}"
-}
+
+} finally { Write-Log "exiting ${Command}" }

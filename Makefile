@@ -50,6 +50,7 @@ dist/win11-install-$(hostname).iso: assets/template.xml $(oem_files)
 	$(psh) write-iso
 
 iso: dist/win11-install-$(hostname).iso
+	scp $(shell ls -t dist/*.iso | head -1) beaker:h:/vmware/iso
 
 .iso_mounted: $(winiso)
 	$(psh) mount-iso
@@ -105,6 +106,3 @@ sterile: clean
 	rm -f $(winiso) assets/oem/reliance-anydesk-client.msi assets/oem/Winhance.Installer.exe  
 	rm -rf assets/staging && mkdir assets/staging
 	rm -rf assets/wim && mkdir assets/wim
-
-upload-iso:
-	scp $(shell ls -t dist/*.iso | head -1) beaker:h:/vmware/iso
