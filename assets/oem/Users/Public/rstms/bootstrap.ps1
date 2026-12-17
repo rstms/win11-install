@@ -3,10 +3,13 @@ param (
     [string]$Command = "help"
 )
 
-#$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
+
+Add-Type -AssemblyName System.Windows.Forms
 
 $scriptName ="$([System.IO.Path]::GetFileName($MyInvocation.MyCommand.Path))"
 $cfgDir = "c:\users\public\rstms"
+$netbootScript = "c:\netboot\postinstall.ps1"
 $logFile = "${cfgDir}\bootstrap.log"
 
 function Write-Log {
@@ -15,6 +18,16 @@ function Write-Log {
     )
     $message | Write-Host
     echo "$(Get-Date -Format "yyyy-MM-dd HH:mm:ss") ${scriptName} ${message}" | Add-Content -Path $logFile
+}
+
+function Popup {
+    param (
+	[string]$Message,
+	[string]$Title = "Reliance Systems Bootstrap"
+    )
+    $Buttons = [System.Windows.Forms.MessageBoxButtons]::OK
+    $Icon = [System.Windows.Forms.MessageBoxIcon]::Information
+    [System.Windows.Forms.MessageBox]::Show($Message, $Title, $Buttons, $Icon)
 }
 
 function Log-Error {
@@ -52,15 +65,17 @@ function Run-Command {
 
 function Admin-First-Login {
 
+    Popup "BEGIN Admin-First-Login"
+
     Write-Log "installing anydesk client"
     Write-Progress -Activity "Administrator First Login" -Status "Installing Anydesk Client..."
     Run-Command msiexec "/package ${cfgDir}\reliance-anydesk-client.msi /passive /norestart /l* ${cfgDir}\anydesk-install.log"
     Write-Log "anydesk client installed"
 
-    Write-Log "installing winhance"
-    Write-Progress -Activity "Administrator First Login" -Status "Installing Winhance..."
-    Run-Command ${cfgDir}\Winhance.Installer.exe "/NOICONS /ALLUSERS /SILENT"
-    Write-Log "winhance installed"
+    #Write-Log "installing winhance"
+    #Write-Progress -Activity "Administrator First Login" -Status "Installing Winhance..."
+    #Run-Command ${cfgDir}\Winhance.Installer.exe "/NOICONS /ALLUSERS /SILENT"
+    #Write-Log "winhance installed"
 
     #Write-Log "executing winhance install"
     #Write-Progress -Activity "Administrator First Login" -Status "Executing winhance install..."
@@ -72,13 +87,22 @@ function Admin-First-Login {
     #Run-Command PowerShell "${cfgDir}\apply-winhance-config.ps1 remove"
     #Write-Log "winhance uninstall complete"
 
-    Write-Log "installing vmware workstation"
-    Write-Progress -Activity "Administrator First Login" -Status "Installing VMware Workstation..."
-    $vmwareInstaller = Get-ChildItem -Path "${cfgDir}\vmware-workstation-*.exe" -File | Select-Object -First 1
-    Run-Command $vmwareInstaller "/passive /norestart /l ${cfgDir}\vmware-install.log /v `"/qn EULAS_AGREED=1 AUTOSOFTWAREUPDATE=1 DATACOLLECTION=0`""
-    Write-Log "vmware workstation installed"
+    #Write-Log "installing vmware workstation"
+    #Write-Progress -Activity "Administrator First Login" -Status "Installing VMware Workstation..."
+    #$vmwareInstaller = Get-ChildItem -Path "${cfgDir}\vmware-workstation-*.exe" -File | Select-Object -First 1
+    #Run-Command $vmwareInstaller "/passive /norestart /l ${cfgDir}\vmware-install.log /v `"/qn EULAS_AGREED=1 AUTOSOFTWAREUPDATE=1 DATACOLLECTION=0`""
+    #Write-Log "vmware workstation installed"
+
+#    if (Test-Path $NetbootScript) {
+#	Write-Log "executing netboot script $NetbootScript"
+#	& $NetbootScript
+#	Write-Log "netboot script complete"
+#    }
 
     Write-Progress -Activity "Administrator First Login" -Status "Restarting..."
+
+    Popup "END Admin-First-Login"
+
     Write-Log "restarting in 5 seconds..."
     shutdown /r /f /t 005
 }
